@@ -438,7 +438,7 @@ func dataSourceApimInstanceRead(ctx context.Context, d *schema.ResourceData, m a
 	}
 	//read all upstreams
 	diags = append(diags, readApimInstanceUpstreamsOnly(ctx, d, m)...)
-	d.SetId(string(res.GetId()))
+	d.SetId(strconv.Itoa(int(res.GetId())))
 	return diags
 }
 
