@@ -547,7 +547,7 @@ func resourceApimFlexGatewayCreate(ctx context.Context, d *schema.ResourceData, 
 	// leaves it unset), which is the body proven live; a config-built body was never tested.
 	if !diags.HasError() && d.Id() != "" {
 		diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m, newApimFlexGatewayRedeployBody(d),
-			" - the deployment will be sent again on the next apply")...)
+			" - the next plan will show no difference, the deployment is sent again with the next change to this instance")...)
 	}
 	//perform read
 	diags = append(diags, resourceApimFlexGatewayRead(ctx, d, m)...)

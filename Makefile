@@ -3,7 +3,7 @@ HOSTNAME=anypoint.mulesoft.com
 NAMESPACE=automation
 NAME=anypoint
 BINARY=terraform-provider-${NAME}
-VERSION=1.11.7
+VERSION=1.11.8
 OS_ARCH=darwin_arm64
 
 default: install
