@@ -116,7 +116,16 @@ func (s *flexUpdateMock) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	case path == "/apis/1" && r.Method == http.MethodPatch:
 		if routing, ok := body["routing"].([]any); ok {
+			previous := s.routing
 			s.routing = routing
+			for _, id := range s.routedIDs() {
+				if s.upstream(id) == nil {
+					s.routing = previous
+					w.WriteHeader(http.StatusBadRequest)
+					_, _ = w.Write([]byte(`{"message":"routing references a missing or unknown upstream"}`))
+					return
+				}
+			}
 		}
 		_, _ = w.Write([]byte("{}"))
 	case path == "/apis/1" && r.Method == http.MethodGet:
@@ -169,11 +178,11 @@ func flexUpdateScenario(t *testing.T, oldRoutes, newUps, newRoutes []any, versio
 	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.Close)
 
-	oldRaw := map[string]any{}
+	// the state always holds a version, so only the configuration decides what is sent
+	oldRaw := map[string]any{"deployment_gateway_version": "1.14.4"}
 	newRaw := map[string]any{"upstreams": newUps, "routing": newRoutes}
 	configured := cty.NullVal(cty.String)
 	if version != "" {
-		oldRaw["deployment_gateway_version"] = version
 		newRaw["deployment_gateway_version"] = version
 		configured = cty.StringVal(version)
 	}
@@ -264,8 +273,11 @@ func TestApimFlexGatewayUpdate_RoutesReachConfiguredUpstream(t *testing.T) {
 				return
 			}
 			for name, a := range diff.Attributes {
-				// the SDK also lists unchanged set entries and computed values; a real routing change alters the set hash and still shows
-				if a.NewRemoved || (!a.NewComputed && a.Old != a.New) {
+				// the audit maps are always known after apply; the SDK also lists unchanged set entries, a real routing change alters the set hash and still shows
+				if a.NewComputed && (name == "audit.%" || name == "endpoint_audit.%") {
+					continue
+				}
+				if a.NewRemoved || a.NewComputed || a.Old != a.New {
 					t.Errorf("plan is not clean: %s %q -> %q removed=%t", name, a.Old, a.New, a.NewRemoved)
 				}
 			}
