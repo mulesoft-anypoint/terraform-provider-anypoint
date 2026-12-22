@@ -1093,10 +1093,12 @@ func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 
 // newApimFlexGatewayUpdateDeployment is the deployment block of every PATCH sent by Update.
 // The gateway version is Computed, so d.Get echoes state when the configuration leaves it
-// unset. Send it empty then, so the instance is not held on an old version.
+// unset or empty. Send it empty then, so the instance is not held on an old version.
 func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
 	deployment := newApimFlexGatewayDeploymentPostBody(d)
-	if !attrsSetInRawConfig(d.GetRawConfig(), "deployment_gateway_version")["deployment_gateway_version"] {
+	raw := d.GetRawConfig()
+	if !attrsSetInRawConfig(raw, "deployment_gateway_version")["deployment_gateway_version"] ||
+		raw.GetAttr("deployment_gateway_version").AsString() == "" {
 		deployment.SetGatewayVersion("")
 	}
 	deployment_map, _ := deployment.ToMap()

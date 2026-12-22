@@ -9,6 +9,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 )
 
+// apimFlexGatewayEmptyVersion asks the helpers for an explicit "" in the configuration.
+const apimFlexGatewayEmptyVersion = "<empty>"
+
 // apimFlexGatewayVersionDiff plans a description change over a state holding
 // oldVersion. An empty newVersion leaves the argument out of the configuration.
 func apimFlexGatewayVersionDiff(t *testing.T, oldVersion, newVersion string) (*terraform.InstanceState, *terraform.InstanceDiff) {
@@ -21,7 +24,11 @@ func apimFlexGatewayVersionDiff(t *testing.T, oldVersion, newVersion string) (*t
 	old.SetId("1")
 	state := old.State()
 	extra := map[string]any{"description": "b"}
-	if newVersion != "" {
+	switch newVersion {
+	case "":
+	case apimFlexGatewayEmptyVersion:
+		extra["deployment_gateway_version"] = ""
+	default:
 		extra["deployment_gateway_version"] = newVersion
 	}
 	diff, err := r.Diff(context.Background(), state, apimFlexGatewayDiffConfig("1.0.0", extra), nil)
@@ -40,7 +47,11 @@ func apimFlexGatewayVersionChangeData(t *testing.T, oldVersion, newVersion strin
 	t.Helper()
 	state, diff := apimFlexGatewayVersionDiff(t, oldVersion, newVersion)
 	configured := cty.NullVal(cty.String)
-	if newVersion != "" {
+	switch newVersion {
+	case "":
+	case apimFlexGatewayEmptyVersion:
+		configured = cty.StringVal("")
+	default:
 		configured = cty.StringVal(newVersion)
 	}
 	diff.RawConfig = cty.ObjectVal(map[string]cty.Value{"deployment_gateway_version": configured})
@@ -81,6 +92,17 @@ func TestApimFlexGatewayDiff_ChangedVersionIsPlanned(t *testing.T) {
 
 func TestApimFlexGatewayPatchBody_UnsetVersionSendsEmpty(t *testing.T) {
 	got := apimFlexGatewayPatchedVersion(t, apimFlexGatewayVersionChangeData(t, "1.14.4", ""))
+	if got != "" {
+		t.Errorf("gatewayVersion = %#v, want empty string", got)
+	}
+}
+
+func TestApimFlexGatewayPatchBody_EmptyVersionSendsEmpty(t *testing.T) {
+	_, diff := apimFlexGatewayVersionDiff(t, "1.14.4", apimFlexGatewayEmptyVersion)
+	if attr, ok := diff.Attributes["deployment_gateway_version"]; ok {
+		t.Errorf("empty version must not be planned, got %#v", attr)
+	}
+	got := apimFlexGatewayPatchedVersion(t, apimFlexGatewayVersionChangeData(t, "1.14.4", apimFlexGatewayEmptyVersion))
 	if got != "" {
 		t.Errorf("gatewayVersion = %#v, want empty string", got)
 	}
