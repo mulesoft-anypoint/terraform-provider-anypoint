@@ -110,7 +110,7 @@ func dataSourceRoleGroupRead(ctx context.Context, d *schema.ResourceData, m any)
  */
 func getRolegroupAttributes() []string {
 	attributes := [...]string{
-		"role_group_id", "name", "external_names", "desription", "org_id",
+		"role_group_id", "name", "external_names", "description", "org_id",
 		"editable", "created_at", "updated_at",
 	}
 	return attributes[:]
