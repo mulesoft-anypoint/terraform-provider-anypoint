@@ -2,9 +2,11 @@ package anypoint
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"strconv"
 	"strings"
@@ -582,6 +584,19 @@ func resourceApimFlexGatewayUpstreamsCreate(ctx context.Context, d *schema.Resou
 }
 
 // refresh the state of the flex gateway instance
+// apimTlsContextsIsExplicitNull tells "tlsContexts": null apart from a missing
+// key, which the generated client decodes the same way.
+func apimTlsContextsIsExplicitNull(body []byte) bool {
+	var payload struct {
+		Endpoint map[string]json.RawMessage `json:"endpoint"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	raw, ok := payload.Endpoint["tlsContexts"]
+	return ok && string(raw) == "null"
+}
+
 func resourceApimFlexGatewayRead(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
 	var diags diag.Diagnostics
 	pco := m.(ProviderConfOutput)
@@ -616,6 +631,15 @@ func resourceApimFlexGatewayRead(ctx context.Context, d *schema.ResourceData, m 
 		diags = append(diags, diagsbis...)
 	}
 	details := flattenApimInstanceDetails(res)
+	// With several upstreams and no TLS context the platform sends
+	// "tlsContexts": null. Only the US control plane has been checked.
+	if pco.server_index == 0 {
+		if body, err := io.ReadAll(httpr.Body); err != nil {
+			log.Printf("[DEBUG] unable to read the body of api instance %s: %s", id, err)
+		} else if apimTlsContextsIsExplicitNull(body) {
+			details["endpoint_tls_inbound_context"] = []map[string]any{}
+		}
+	}
 	if err := setApimFlexGatewayAttributesToResourceData(d, details); err != nil {
 		diags := append(diags, diag.Diagnostic{
 			Severity: diag.Error,
