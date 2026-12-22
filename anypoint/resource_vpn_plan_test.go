@@ -115,6 +115,21 @@ func TestVPNTunnelStatusChangeIsNotADiff(t *testing.T) {
 	assertEmptyVPNPlan(t, h.plan(state, vpnTestConfig()))
 }
 
+func TestVPNRefreshErrorKeepsState(t *testing.T) {
+	answer := vpnTestAvailable()
+	code := http.StatusOK
+	h := newProviderHarness(t, "anypoint_vpn", 1, func(*http.Request) (int, string) {
+		return code, answer.body()
+	})
+	state := h.create(vpnTestConfig())
+
+	code = http.StatusInternalServerError
+	got, errs := h.refresh(state)
+	if len(errs) != 1 || !got.RawEquals(state) {
+		t.Fatalf("got errors %v, state %#v", errs, got)
+	}
+}
+
 // While a new VPN is PENDING the platform has not filled its values yet.
 func TestVPNFieldsFilledAfterCreate(t *testing.T) {
 	answer := vpnTestAnswer{status: "PENDING"}

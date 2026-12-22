@@ -37,8 +37,9 @@ type providerHarness struct {
 
 type harnessCall struct{ Method, Host, Path, Auth, Body string }
 
-// harnessPlan holds sorted top-level attribute names in Changed, and full paths
-// such as "tunnel_configs[0].rekey_fuzz" in Replace.
+// harnessPlan holds sorted top-level attribute names in Changed, and in Replace
+// the sorted full paths that cause a replacement, such as
+// "tunnel_configs[0].rekey_fuzz".
 type harnessPlan struct{ Changed, Replace []string }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -128,8 +129,9 @@ func (h *providerHarness) importState(id string) cty.Value {
 	return h.mustRefresh(h.decode(resp.ImportedResources[0].State))
 }
 
-// refresh reads the resource and returns the error summaries. The state is null
-// when the provider removed the resource.
+// refresh reads the resource and returns the error summaries. On an error it
+// returns the given state, as Terraform keeps it. The state is null when the
+// provider removed the resource.
 func (h *providerHarness) refresh(state cty.Value) (cty.Value, []string) {
 	h.t.Helper()
 	resp, err := h.srv.ReadResource(context.Background(), &tfprotov5.ReadResourceRequest{
@@ -140,13 +142,17 @@ func (h *providerHarness) refresh(state cty.Value) (cty.Value, []string) {
 	if err != nil {
 		h.t.Fatalf("refresh: %s", err)
 	}
+	if errs := errorSummaries(resp.Diagnostics); len(errs) > 0 {
+		return state, errs // there is no new state to decode
+	}
 	h.private = resp.Private
-	return h.decode(resp.NewState), errorSummaries(resp.Diagnostics)
+	return h.decode(resp.NewState), nil
 }
 
 func (h *providerHarness) plan(state cty.Value, cfg map[string]any) harnessPlan {
 	h.t.Helper()
-	resp := h.planChange(state, h.config(cfg))
+	config := h.config(cfg)
+	resp := h.planChange(state, config)
 	planned := h.decode(resp.PlannedState)
 
 	var p harnessPlan
@@ -155,11 +161,8 @@ func (h *providerHarness) plan(state cty.Value, cfg map[string]any) harnessPlan 
 			p.Changed = append(p.Changed, name)
 		}
 	}
-	for _, path := range resp.RequiresReplace {
-		p.Replace = append(p.Replace, formatPath(path))
-	}
+	p.Replace = replaceCauses(state, config, planned, resp.RequiresReplace)
 	slices.Sort(p.Changed)
-	slices.Sort(p.Replace)
 	return p
 }
 
@@ -169,10 +172,11 @@ func (h *providerHarness) update(state cty.Value, cfg map[string]any) cty.Value 
 	h.t.Helper()
 	config := h.config(cfg)
 	resp := h.planChange(state, config)
-	if len(resp.RequiresReplace) > 0 {
-		h.t.Fatalf("update: the plan replaces the resource: %+v", h.plan(state, cfg))
+	planned := h.decode(resp.PlannedState)
+	if causes := replaceCauses(state, config, planned, resp.RequiresReplace); len(causes) > 0 {
+		h.t.Fatalf("update: the plan replaces the resource: %v", causes)
 	}
-	if h.decode(resp.PlannedState).RawEquals(state) {
+	if planned.RawEquals(state) {
 		return state
 	}
 	return h.apply(state, config, resp)
@@ -189,6 +193,14 @@ func (h *providerHarness) mustRefresh(state cty.Value) cty.Value {
 
 func (h *providerHarness) planChange(prior, config cty.Value) *tfprotov5.PlanResourceChangeResponse {
 	h.t.Helper()
+	valid, err := h.srv.ValidateResourceTypeConfig(context.Background(), &tfprotov5.ValidateResourceTypeConfigRequest{
+		TypeName: h.name,
+		Config:   h.encode(config),
+	})
+	if err != nil {
+		h.t.Fatalf("validate: %s", err)
+	}
+	h.failOnError("validate", valid.Diagnostics)
 	resp, err := h.srv.PlanResourceChange(context.Background(), &tfprotov5.PlanResourceChangeRequest{
 		TypeName:         h.name,
 		PriorState:       h.encode(prior),
@@ -224,7 +236,11 @@ func (h *providerHarness) apply(prior, config cty.Value, plan *tfprotov5.PlanRes
 // and absent blocks are empty lists.
 func (h *providerHarness) config(cfg map[string]any) cty.Value {
 	h.t.Helper()
-	b, err := json.Marshal(withEmptyBlocks(h.res.Schema, cfg))
+	full, err := withEmptyBlocks(h.res.Schema, cfg, "")
+	if err != nil {
+		h.t.Fatalf("config: %s", err)
+	}
+	b, err := json.Marshal(full)
 	if err != nil {
 		h.t.Fatalf("config: %s", err)
 	}
@@ -282,7 +298,7 @@ func blockElem(s *schema.Schema) (*schema.Resource, bool) {
 	return sub, true
 }
 
-func withEmptyBlocks(s map[string]*schema.Schema, cfg map[string]any) map[string]any {
+func withEmptyBlocks(s map[string]*schema.Schema, cfg map[string]any, prefix string) (map[string]any, error) {
 	out := map[string]any{}
 	for k, v := range cfg {
 		out[k] = v
@@ -292,15 +308,27 @@ func withEmptyBlocks(s map[string]*schema.Schema, cfg map[string]any) map[string
 		if !ok {
 			continue
 		}
-		items, _ := cfg[name].([]any)
+		var items []any
+		if v, set := cfg[name]; set {
+			if items, ok = v.([]any); !ok {
+				return nil, fmt.Errorf("block %s%s must be []any, got %T", prefix, name, v)
+			}
+		}
 		blocks := make([]any, len(items))
 		for i, item := range items {
-			m, _ := item.(map[string]any)
-			blocks[i] = withEmptyBlocks(sub.Schema, m)
+			path := fmt.Sprintf("%s%s[%d]", prefix, name, i)
+			m, ok := item.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("block %s must be map[string]any, got %T", path, item)
+			}
+			var err error
+			if blocks[i], err = withEmptyBlocks(sub.Schema, m, path+"."); err != nil {
+				return nil, err
+			}
 		}
 		out[name] = blocks
 	}
-	return out
+	return out, nil
 }
 
 // proposedNewState does what Terraform does before it asks for a plan: a
@@ -335,6 +363,62 @@ func proposedNewState(s map[string]*schema.Schema, prior, config cty.Value) cty.
 		out[name] = v
 	}
 	return cty.ObjectVal(out)
+}
+
+// replaceCauses keeps, as Terraform does, only the paths of the SDK whose value
+// changes. A value that is unknown and not configured does not count: it is
+// unknown because of the replacement and does not cause it.
+func replaceCauses(prior, config, planned cty.Value, paths []*tftypes.AttributePath) []string {
+	var causes []string
+	for _, path := range paths {
+		after := valueAt(planned, path)
+		if after.IsWhollyKnown() {
+			if valueAt(prior, path).RawEquals(after) {
+				continue
+			}
+		} else if !isConfigured(valueAt(config, path)) {
+			continue
+		}
+		causes = append(causes, formatPath(path))
+	}
+	slices.Sort(causes)
+	return causes
+}
+
+// valueAt returns the value at the path, null when there is none and unknown
+// when a parent is unknown.
+func valueAt(v cty.Value, path *tftypes.AttributePath) cty.Value {
+	for _, step := range path.Steps() {
+		if !v.IsKnown() || v.IsNull() {
+			break
+		}
+		switch s := step.(type) {
+		case tftypes.AttributeName:
+			v = v.GetAttr(string(s))
+		case tftypes.ElementKeyInt:
+			if int(s) >= v.LengthInt() {
+				return cty.NullVal(v.Type().ElementType())
+			}
+			v = v.Index(cty.NumberIntVal(int64(s)))
+		case tftypes.ElementKeyString:
+			key := cty.StringVal(string(s))
+			if v.HasIndex(key).False() {
+				return cty.NullVal(v.Type().ElementType())
+			}
+			v = v.Index(key)
+		default: // a set element: compare the whole set
+			return v
+		}
+	}
+	return v
+}
+
+// isConfigured is false for a null and for an absent block, which is empty.
+func isConfigured(v cty.Value) bool {
+	if !v.IsKnown() {
+		return true
+	}
+	return !v.IsNull() && (!v.CanIterateElements() || v.LengthInt() > 0)
 }
 
 func formatPath(path *tftypes.AttributePath) string {
