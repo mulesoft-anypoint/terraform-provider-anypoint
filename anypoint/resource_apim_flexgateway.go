@@ -546,7 +546,8 @@ func resourceApimFlexGatewayCreate(ctx context.Context, d *schema.ResourceData, 
 	// platform resolved it from the instance POST (e.g. the gateway version when the config
 	// leaves it unset), which is the body proven live; a config-built body was never tested.
 	if !diags.HasError() && d.Id() != "" {
-		diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m)...)
+		diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m, newApimFlexGatewayRedeployBody(d),
+			" - the deployment will be sent again on the next apply")...)
 	}
 	//perform read
 	diags = append(diags, resourceApimFlexGatewayRead(ctx, d, m)...)
@@ -683,6 +684,10 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 			if httpr != nil {
 				defer httpr.Body.Close()
 			}
+			// an upstream PATCH deploys by itself: going on after a failure can leave a swap half done
+			if err != nil {
+				break
+			}
 		}
 	}
 	if len(tocreate) > 0 && !diags.HasError() {
@@ -742,6 +747,12 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 			if httpr != nil {
 				defer httpr.Body.Close()
 			}
+		}
+		// deleting an upstream does not deploy, and the instance PATCH above deployed while it still existed (#220)
+		if !diags.HasError() {
+			diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m,
+				map[string]any{"deployment": newApimFlexGatewayUpdateDeployment(d)},
+				" - the removed upstreams stay on the gateway, without traffic, until the next deployment of this instance")...)
 		}
 	}
 	diags = append(diags, resourceApimFlexGatewayRead(ctx, d, m)...)
@@ -1131,7 +1142,8 @@ func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
 
 // returns a routing patch body depending on if there's changes
 func newApimFlexGatewayRoutingPatchBody(d *schema.ResourceData) map[string]any {
-	if d.HasChange("routing") {
+	// the platform routes by upstream id, so an upstream change needs the routing again (#224)
+	if d.HasChanges("routing", "upstreams") {
 		return newApimFlexGatewayRoutingPostBody(d)
 	}
 	return map[string]any{}
@@ -1410,21 +1422,21 @@ func newApimFlexGatewayRedeployBody(d *schema.ResourceData) map[string]any {
 	return map[string]any{"deployment": deployment_map}
 }
 
-// redeploys the flex gateway instance after create. Failure is a warning only: an error would taint the resource
-// and force its replacement, while the next in-place apply sends the deployment block again.
-func resourceApimFlexGatewayRedeploy(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
+// redeploys the flex gateway instance with body. Failure is a warning only, with hint after the API error: in
+// Create an error would taint the resource and force its replacement, and in Update the change is already saved.
+func resourceApimFlexGatewayRedeploy(ctx context.Context, d *schema.ResourceData, m any, body map[string]any, hint string) diag.Diagnostics {
 	var diags diag.Diagnostics
 	pco := m.(ProviderConfOutput)
 	orgid := d.Get("org_id").(string)
 	envid := d.Get("env_id").(string)
 	id := d.Get("id").(string)
 	authctx := getApimAuthCtx(ctx, &pco)
-	_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, id).Body(newApimFlexGatewayRedeployBody(d)).Execute()
+	_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, id).Body(body).Execute()
 	if err != nil {
 		diags = append(diags, diag.Diagnostic{
 			Severity: diag.Warning,
 			Summary:  "Unable to redeploy Flex Gateway instance " + id,
-			Detail:   extractAPIErrorDetail(err, httpr) + " - the deployment will be sent again on the next apply",
+			Detail:   extractAPIErrorDetail(err, httpr) + hint,
 		})
 	}
 	if httpr != nil {
