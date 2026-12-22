@@ -108,5 +108,5 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 terraform import \
   -var-file params.tfvars.json \
   anypoint_vpn.vpn01 \
-  aa1f55d6-213d-4f60-845c-201282484cd1/vpc-0aea9f31a049ce288/62a07860f052884d1d129a31  #resource ID
+  aa1f55d6-213d-4f60-845c-201282484cd1/vpc-0aea9f31a049ce288/62a07860f052884d1d129a31
 ```

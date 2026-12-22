@@ -346,5 +346,5 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 terraform import \
   -var-file params.tfvars.json \
   anypoint_cloudhub2_shared_space_deployment.deployment \
-  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ae3-97e8-5db5f4adf17e/de32fc9d-6b25-4d6f-bd5e-cac32272b2f7    #resource ID
+  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ae3-97e8-5db5f4adf17e/de32fc9d-6b25-4d6f-bd5e-cac32272b2f7
 ```

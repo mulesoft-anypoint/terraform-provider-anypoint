@@ -14,4 +14,4 @@
 #
 # Mutable: name and description. Changing either issues a PATCH on the next apply.
 
-terraform import anypoint_exchange_asset.petstore_oas <org_id>/<group_id>/<asset_id>/<version>
+terraform import anypoint_exchange_asset.petstore_oas aa1f55d6-213d-4f60-845c-201282484cd1/aa1f55d6-213d-4f60-845c-201282484cd1/petstore-oas/1.0.0

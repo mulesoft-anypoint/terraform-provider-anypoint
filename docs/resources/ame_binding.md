@@ -257,5 +257,5 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 terraform import \
   -var-file params.tfvars.json \
   anypoint_ame_binding.ame_b \
-  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ab6-97r8-5db5f4adf17d/us-east-1/MY-AWESOME-EXCHANGE/MY-AWESOME-QUEUE   #resource id
+  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ab6-97r8-5db5f4adf17d/us-east-1/MY-AWESOME-EXCHANGE/MY-AWESOME-QUEUE
 ```

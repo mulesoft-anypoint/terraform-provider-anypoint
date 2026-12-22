@@ -129,5 +129,5 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 terraform import \
   -var-file params.tfvars.json \
   anypoint_connected_app.client \
-  aa1f55d6-213d-4f60-845c-201282484cd1/rer123ze-213d-7f10-344c-909282484rr3    #resource ID
+  aa1f55d6-213d-4f60-845c-201282484cd1/rer123ze-213d-7f10-344c-909282484rr3
 ```

@@ -149,5 +149,5 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 terraform import \
   -var-file params.tfvars.json \
   anypoint_dlb.dlb \
-  aa1f55d6-213d-4f60-845c-201282484cd1/vpc-0cfd5cb3d3010cd44/64e8d2284b5e9b1c388d1bbc    #resource ID
+  aa1f55d6-213d-4f60-845c-201282484cd1/vpc-0cfd5cb3d3010cd44/64e8d2284b5e9b1c388d1bbc
 ```
