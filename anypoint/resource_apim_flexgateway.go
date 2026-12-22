@@ -1131,7 +1131,8 @@ func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
 
 // returns a routing patch body depending on if there's changes
 func newApimFlexGatewayRoutingPatchBody(d *schema.ResourceData) map[string]any {
-	if d.HasChange("routing") {
+	// the platform routes by upstream id, so an upstream change needs the routing again (#224)
+	if d.HasChanges("routing", "upstreams") {
 		return newApimFlexGatewayRoutingPostBody(d)
 	}
 	return map[string]any{}

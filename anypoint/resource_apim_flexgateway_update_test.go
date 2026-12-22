@@ -1,0 +1,355 @@
+package anypoint
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/hashicorp/go-cty/cty"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
+)
+
+type flexUpdateCall struct {
+	Method string
+	Path   string // from "/apis/" on
+	Body   map[string]any
+}
+
+func (c flexUpdateCall) String() string { return c.Method + " " + c.Path }
+
+// flexUpdateMock is a stateful platform for the Update tests. It stores upstreams
+// and routing and records the mutating calls in order.
+type flexUpdateMock struct {
+	*httptest.Server
+	mu        sync.Mutex
+	upstreams []map[string]any // in creation order
+	routing   []any            // as last stored, in the API format
+	calls     []flexUpdateCall
+	created   int
+	fail      func(flexUpdateCall) bool // a matching call answers 500
+}
+
+func (s *flexUpdateMock) add(id string, label, uri any) {
+	s.created++
+	s.upstreams = append(s.upstreams, map[string]any{
+		"id": id, "label": label, "uri": uri,
+		"audit": map[string]any{"created": map[string]any{"date": fmt.Sprintf("2026-01-01T00:00:%02dZ", s.created)}},
+	})
+}
+
+func (s *flexUpdateMock) upstream(id any) map[string]any {
+	for _, u := range s.upstreams {
+		if u["id"] == id {
+			return u
+		}
+	}
+	return nil
+}
+
+func (s *flexUpdateMock) routedIDs() []any {
+	var ids []any
+	for _, r := range s.routing {
+		for _, u := range r.(map[string]any)["upstreams"].([]any) {
+			ids = append(ids, u.(map[string]any)["id"])
+		}
+	}
+	return ids
+}
+
+func (s *flexUpdateMock) sequence() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.calls))
+	for i, c := range s.calls {
+		out[i] = c.String()
+	}
+	return out
+}
+
+func (s *flexUpdateMock) serve(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	path := r.URL.Path[strings.Index(r.URL.Path, "/apis/"):]
+	var body map[string]any
+	if raw, _ := io.ReadAll(r.Body); len(raw) > 0 {
+		_ = json.Unmarshal(raw, &body)
+	}
+	call := flexUpdateCall{Method: r.Method, Path: path, Body: body}
+	if r.Method != http.MethodGet {
+		s.calls = append(s.calls, call)
+	}
+	if s.fail != nil && s.fail(call) {
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"message":"chosen failure"}`))
+		return
+	}
+	id := strings.TrimPrefix(path, "/apis/1/upstreams/")
+	switch {
+	case path == "/apis/1/upstreams" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]any{"total": len(s.upstreams), "upstreams": s.upstreams})
+	case path == "/apis/1/upstreams" && r.Method == http.MethodPost:
+		s.add(fmt.Sprintf("n%d", s.created), body["label"], body["uri"])
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte("{}"))
+	case id != path && r.Method == http.MethodPatch:
+		u := s.upstream(id)
+		u["label"], u["uri"] = body["label"], body["uri"]
+		_, _ = w.Write([]byte("{}"))
+	case id != path && r.Method == http.MethodDelete:
+		if slices.Contains(s.routedIDs(), any(id)) {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"message":"Upstream referenced in API instance routing cannot be deleted"}`))
+			return
+		}
+		s.upstreams = slices.DeleteFunc(s.upstreams, func(u map[string]any) bool { return u["id"] == id })
+		w.WriteHeader(http.StatusNoContent)
+	case path == "/apis/1" && r.Method == http.MethodPatch:
+		if routing, ok := body["routing"].([]any); ok {
+			s.routing = routing
+		}
+		_, _ = w.Write([]byte("{}"))
+	case path == "/apis/1" && r.Method == http.MethodGet:
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"id": 1, "groupId": "grp", "assetId": "asset", "assetVersion": "1.0.0", "routing": s.routing,
+		})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func flexUpstream(label string) map[string]any {
+	return map[string]any{"label": label, "uri": "https://" + label + ".example"}
+}
+
+func flexRoute(label, upstream string) map[string]any {
+	return map[string]any{
+		"label":     label,
+		"upstreams": []any{map[string]any{"label": upstream, "weight": 100}},
+		"rules":     []any{map[string]any{"methods": []any{"GET"}, "path": "/" + label}},
+	}
+}
+
+// flexUpdateScenario holds upstreams u (id a) and v (id b) in state and on the
+// mock, and returns the ResourceData Update receives for the new configuration.
+// An empty version leaves deployment_gateway_version out of the configuration.
+func flexUpdateScenario(t *testing.T, oldRoutes, newUps, newRoutes []any, version string) (*flexUpdateMock, *schema.ResourceData, map[string]any) {
+	t.Helper()
+	s := &flexUpdateMock{}
+	s.add("a", "u", "https://u.example")
+	s.add("b", "v", "https://v.example")
+	ids := map[string]string{"u": "a", "v": "b"}
+
+	stateRoutes := make([]any, len(oldRoutes))
+	for i, item := range oldRoutes {
+		route := item.(map[string]any)
+		up := route["upstreams"].([]any)[0].(map[string]any)
+		label := up["label"].(string)
+		stateRoutes[i] = map[string]any{
+			"label":     route["label"],
+			"upstreams": []any{map[string]any{"label": label, "weight": 100, "id": ids[label]}},
+			"rules":     route["rules"],
+		}
+		s.routing = append(s.routing, map[string]any{
+			"label":     route["label"],
+			"upstreams": []any{map[string]any{"id": ids[label], "weight": 100}},
+			"rules":     map[string]any{"methods": "GET", "path": "/" + route["label"].(string)},
+		})
+	}
+	s.Server = httptest.NewServer(http.HandlerFunc(s.serve))
+	t.Cleanup(s.Close)
+
+	oldRaw := map[string]any{}
+	newRaw := map[string]any{"upstreams": newUps, "routing": newRoutes}
+	configured := cty.NullVal(cty.String)
+	if version != "" {
+		oldRaw["deployment_gateway_version"] = version
+		newRaw["deployment_gateway_version"] = version
+		configured = cty.StringVal(version)
+	}
+	r := resourceApimFlexGateway()
+	old := schema.TestResourceDataRaw(t, r.Schema, apimFlexGatewayRawWith("1.0.0", oldRaw))
+	old.SetId("1")
+	if err := old.Set("upstreams", []any{
+		map[string]any{"id": "a", "label": "u", "uri": "https://u.example"},
+		map[string]any{"id": "b", "label": "v", "uri": "https://v.example"},
+	}); err != nil {
+		t.Fatalf("set upstreams: %v", err)
+	}
+	if err := old.Set("routing", stateRoutes); err != nil {
+		t.Fatalf("set routing: %v", err)
+	}
+	state := old.State()
+	raw := apimFlexGatewayRawWith("1.0.0", newRaw)
+	diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(raw), nil)
+	if err != nil {
+		t.Fatalf("diff: %v", err)
+	}
+	diff.RawConfig = cty.ObjectVal(map[string]cty.Value{"deployment_gateway_version": configured})
+	d, err := schema.InternalMap(r.Schema).Data(state, diff)
+	if err != nil {
+		t.Fatalf("data: %v", err)
+	}
+	return s, d, raw
+}
+
+func flexUpdate(s *flexUpdateMock, d *schema.ResourceData) diag.Diagnostics {
+	return resourceApimFlexGatewayUpdate(context.Background(), d, apimFlexGatewayTestMeta(s.URL))
+}
+
+func TestApimFlexGatewayUpdate_RoutesReachConfiguredUpstream(t *testing.T) {
+	u, v, w, x := flexUpstream("u"), flexUpstream("v"), flexUpstream("w"), flexUpstream("x")
+	both := []any{flexRoute("r1", "u"), flexRoute("r2", "v")}
+	onlyV := []any{flexRoute("r2", "v")}
+	cases := []struct {
+		name                         string
+		oldRoutes, newUps, newRoutes []any
+	}{
+		{"append", both, []any{u, v, w}, both},
+		{"swap", both, []any{v, u}, both},
+		{"insert first", both, []any{w, u, v}, both},
+		{"remove u and r1", both, []any{v}, onlyV},
+		{"remove unrouted u", onlyV, []any{v}, onlyV},
+		{"rename v with its route", both, []any{u, x}, []any{flexRoute("r1", "u"), flexRoute("r2", "x")}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			s, d, raw := flexUpdateScenario(t, c.oldRoutes, c.newUps, c.newRoutes, "")
+			if diags := flexUpdate(s, d); len(diags) != 0 {
+				t.Errorf("unexpected diagnostics:\n%s", diagsText(diags))
+			}
+
+			if len(s.routing) != len(c.newRoutes) {
+				t.Fatalf("routes on the platform = %d, want %d", len(s.routing), len(c.newRoutes))
+			}
+			uris := map[any]any{}
+			for _, item := range c.newUps {
+				up := item.(map[string]any)
+				uris[up["label"]] = up["uri"]
+			}
+			want := map[any]any{}
+			for _, item := range c.newRoutes {
+				route := item.(map[string]any)
+				want[route["label"]] = route["upstreams"].([]any)[0].(map[string]any)["label"]
+			}
+			for _, item := range s.routing {
+				route := item.(map[string]any)
+				id := route["upstreams"].([]any)[0].(map[string]any)["id"]
+				up := s.upstream(id)
+				if up == nil {
+					t.Errorf("route %v points to the missing upstream %v", route["label"], id)
+					continue
+				}
+				label := want[route["label"]]
+				if up["label"] != label || up["uri"] != uris[label] {
+					t.Errorf("route %v reaches %v (%v), want %v (%v)", route["label"], up["label"], up["uri"], label, uris[label])
+				}
+			}
+
+			diff, err := resourceApimFlexGateway().Diff(context.Background(), d.State(), terraform.NewResourceConfigRaw(raw), nil)
+			if err != nil {
+				t.Fatalf("diff: %v", err)
+			}
+			if diff == nil {
+				return
+			}
+			for name, a := range diff.Attributes {
+				// the SDK also lists unchanged set entries and computed values; a real routing change alters the set hash and still shows
+				if a.NewRemoved || (!a.NewComputed && a.Old != a.New) {
+					t.Errorf("plan is not clean: %s %q -> %q removed=%t", name, a.Old, a.New, a.NewRemoved)
+				}
+			}
+		})
+	}
+}
+
+func TestApimFlexGatewayPatchBody_UpstreamEditResendsRoutingUnchanged(t *testing.T) {
+	routes := func(withIDs bool) []any {
+		a := map[string]any{"label": "u", "weight": 30}
+		b := map[string]any{"label": "v", "weight": 70}
+		if withIDs {
+			a["id"], b["id"] = "a", "b"
+		}
+		return []any{map[string]any{
+			"label":     "r1",
+			"upstreams": []any{a, b},
+			"rules": []any{map[string]any{
+				"methods": []any{"GET"}, "host": "api.example", "path": "/r1",
+				"headers": map[string]any{"x-env": "dev"},
+			}},
+		}}
+	}
+	old := schema.TestResourceDataRaw(t, resourceApimFlexGateway().Schema, apimFlexGatewayBaseRaw("1.0.0"))
+	old.SetId("1")
+	if err := old.Set("upstreams", []any{
+		map[string]any{"id": "a", "label": "u", "uri": "https://u.example"},
+		map[string]any{"id": "b", "label": "v", "uri": "https://v.example"},
+	}); err != nil {
+		t.Fatalf("set upstreams: %v", err)
+	}
+	if err := old.Set("routing", routes(true)); err != nil {
+		t.Fatalf("set routing: %v", err)
+	}
+	r := resourceApimFlexGateway()
+	state := old.State()
+	raw := apimFlexGatewayRawWith("1.0.0", map[string]any{
+		"upstreams": []any{flexUpstream("u"), map[string]any{"label": "v", "uri": "https://changed.example"}},
+		"routing":   routes(false),
+	})
+	diff, err := r.Diff(context.Background(), state, terraform.NewResourceConfigRaw(raw), nil)
+	if err != nil {
+		t.Fatalf("diff: %v", err)
+	}
+	d, err := schema.InternalMap(r.Schema).Data(state, diff)
+	if err != nil {
+		t.Fatalf("data: %v", err)
+	}
+
+	body := apimPatchJSON(t, newApimFlexGatewayPatchBody(d))
+	assertNoEndpoint(t, body)
+	if b, _ := json.Marshal(body); strings.Contains(string(b), `"tlsContexts":null`) {
+		t.Errorf("body must not clear the TLS contexts: %s", b)
+	}
+	routing, ok := body["routing"].([]any)
+	if !ok || len(routing) != 1 {
+		t.Fatalf("body must carry the configured routing, got %#v", body["routing"])
+	}
+	// the upstreams of a route are a set: order them by id
+	ups := routing[0].(map[string]any)["upstreams"].([]any)
+	slices.SortFunc(ups, func(a, b any) int {
+		return strings.Compare(a.(map[string]any)["id"].(string), b.(map[string]any)["id"].(string))
+	})
+	want := []any{map[string]any{
+		"label": "r1",
+		"upstreams": []any{
+			map[string]any{"id": "a", "weight": float64(30)},
+			map[string]any{"id": "b", "weight": float64(70)},
+		},
+		"rules": map[string]any{
+			"methods": "GET", "host": "api.example", "path": "/r1",
+			"headers": map[string]any{"x-env": "dev"},
+		},
+	}}
+	if !reflect.DeepEqual(routing, want) {
+		t.Errorf("routing = %#v, want %#v", routing, want)
+	}
+}
+
+func TestApimFlexGatewayPatchBody_DescriptionOnlyNoRouting(t *testing.T) {
+	body := apimFlexGatewayPatchJSON(t,
+		apimFlexGatewayRawWith("1.0.0", map[string]any{"description": "a"}),
+		apimFlexGatewayRawWith("1.0.0", map[string]any{"description": "b"}))
+	if _, ok := body["routing"]; ok {
+		t.Errorf("body must not carry routing, got %#v", body["routing"])
+	}
+}
