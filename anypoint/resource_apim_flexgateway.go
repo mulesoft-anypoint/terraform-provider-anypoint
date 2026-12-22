@@ -2,9 +2,11 @@ package anypoint
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"strconv"
 	"strings"
@@ -263,7 +265,8 @@ func resourceApimFlexGateway() *schema.Resource {
 			"deployment_gateway_version": {
 				Type:        schema.TypeString,
 				Optional:    true,
-				Description: "The instance's deployment gateway version",
+				Computed:    true,
+				Description: "The instance's deployment gateway version. When it is not set, the platform chooses the version.",
 			},
 			"deployment_environment_name": {
 				Type:        schema.TypeString,
@@ -543,7 +546,8 @@ func resourceApimFlexGatewayCreate(ctx context.Context, d *schema.ResourceData, 
 	// platform resolved it from the instance POST (e.g. the gateway version when the config
 	// leaves it unset), which is the body proven live; a config-built body was never tested.
 	if !diags.HasError() && d.Id() != "" {
-		diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m)...)
+		diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m, newApimFlexGatewayRedeployBody(d),
+			" - the next plan will show no difference, the deployment is sent again with the next change to this instance")...)
 	}
 	//perform read
 	diags = append(diags, resourceApimFlexGatewayRead(ctx, d, m)...)
@@ -581,6 +585,19 @@ func resourceApimFlexGatewayUpstreamsCreate(ctx context.Context, d *schema.Resou
 	return diags
 }
 
+// apimTlsContextsIsExplicitNull tells "tlsContexts": null apart from a missing
+// key, which the generated client decodes the same way.
+func apimTlsContextsIsExplicitNull(body []byte) bool {
+	var payload struct {
+		Endpoint map[string]json.RawMessage `json:"endpoint"`
+	}
+	if err := json.Unmarshal(body, &payload); err != nil {
+		return false
+	}
+	raw, ok := payload.Endpoint["tlsContexts"]
+	return ok && string(raw) == "null"
+}
+
 // refresh the state of the flex gateway instance
 func resourceApimFlexGatewayRead(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
 	var diags diag.Diagnostics
@@ -616,6 +633,15 @@ func resourceApimFlexGatewayRead(ctx context.Context, d *schema.ResourceData, m 
 		diags = append(diags, diagsbis...)
 	}
 	details := flattenApimInstanceDetails(res)
+	// With several upstreams and no TLS context the platform sends
+	// "tlsContexts": null. Only the US control plane has been checked.
+	if pco.server_index == 0 {
+		if body, err := io.ReadAll(httpr.Body); err != nil {
+			log.Printf("[DEBUG] unable to read the body of api instance %s: %s", id, err)
+		} else if apimTlsContextsIsExplicitNull(body) {
+			details["endpoint_tls_inbound_context"] = []map[string]any{}
+		}
+	}
 	if err := setApimFlexGatewayAttributesToResourceData(d, details); err != nil {
 		diags := append(diags, diag.Diagnostic{
 			Severity: diag.Error,
@@ -657,6 +683,10 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 			}
 			if httpr != nil {
 				defer httpr.Body.Close()
+			}
+			// an upstream PATCH deploys by itself: going on after a failure can leave a swap half done
+			if err != nil {
+				break
 			}
 		}
 	}
@@ -717,6 +747,12 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 			if httpr != nil {
 				defer httpr.Body.Close()
 			}
+		}
+		// deleting an upstream does not deploy, and the instance PATCH above deployed while it still existed (#220)
+		if !diags.HasError() {
+			diags = append(diags, resourceApimFlexGatewayRedeploy(ctx, d, m,
+				map[string]any{"deployment": newApimFlexGatewayUpdateDeployment(d)},
+				" - the removed upstreams stay on the gateway, without traffic, until the next deployment of this instance")...)
 		}
 	}
 	diags = append(diags, resourceApimFlexGatewayRead(ctx, d, m)...)
@@ -1072,8 +1108,6 @@ func newApimFlexGatewayUpstreamPostBody(upstreams []any) []*apim_upstream.Upstre
 // creates patch body depending on the changes occured on the updatable attributes
 func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 	body := make(map[string]any)
-	deployment := newApimFlexGatewayDeploymentPostBody(d)
-	deployment_map, _ := deployment.ToMap()
 	attributes := FilterStrList(getApimFlexGatewayUpdatableAttributes(), func(s string) bool {
 		return !strings.HasPrefix(s, "endpoint") && !strings.HasPrefix(s, "deployment") && s != "routing" && s != "upstreams"
 	})
@@ -1087,14 +1121,29 @@ func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 		endpoint_map, _ := newApimFlexGatewayEndpointPatchBody(d).ToMap()
 		body["endpoint"] = endpoint_map
 	}
-	body["deployment"] = deployment_map
+	body["deployment"] = newApimFlexGatewayUpdateDeployment(d)
 	maps.Copy(body, newApimFlexGatewayRoutingPatchBody(d))
 	return body
 }
 
+// newApimFlexGatewayUpdateDeployment is the deployment block of every PATCH sent by Update.
+// The gateway version is Computed, so d.Get echoes state when the configuration leaves it
+// unset or empty. Send it empty then, so the instance is not held on an old version.
+func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
+	deployment := newApimFlexGatewayDeploymentPostBody(d)
+	raw := d.GetRawConfig()
+	if !attrsSetInRawConfig(raw, "deployment_gateway_version")["deployment_gateway_version"] ||
+		raw.GetAttr("deployment_gateway_version").AsString() == "" {
+		deployment.SetGatewayVersion("")
+	}
+	deployment_map, _ := deployment.ToMap()
+	return deployment_map
+}
+
 // returns a routing patch body depending on if there's changes
 func newApimFlexGatewayRoutingPatchBody(d *schema.ResourceData) map[string]any {
-	if d.HasChange("routing") {
+	// the platform routes by upstream id, so an upstream change needs the routing again (#224)
+	if d.HasChanges("routing", "upstreams") {
 		return newApimFlexGatewayRoutingPostBody(d)
 	}
 	return map[string]any{}
@@ -1373,21 +1422,21 @@ func newApimFlexGatewayRedeployBody(d *schema.ResourceData) map[string]any {
 	return map[string]any{"deployment": deployment_map}
 }
 
-// redeploys the flex gateway instance after create. Failure is a warning only: an error would taint the resource
-// and force its replacement, while the next in-place apply sends the deployment block again.
-func resourceApimFlexGatewayRedeploy(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
+// redeploys the flex gateway instance with body. Failure is a warning only, with hint after the API error: in
+// Create an error would taint the resource and force its replacement, and in Update the change is already saved.
+func resourceApimFlexGatewayRedeploy(ctx context.Context, d *schema.ResourceData, m any, body map[string]any, hint string) diag.Diagnostics {
 	var diags diag.Diagnostics
 	pco := m.(ProviderConfOutput)
 	orgid := d.Get("org_id").(string)
 	envid := d.Get("env_id").(string)
 	id := d.Get("id").(string)
 	authctx := getApimAuthCtx(ctx, &pco)
-	_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, id).Body(newApimFlexGatewayRedeployBody(d)).Execute()
+	_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, id).Body(body).Execute()
 	if err != nil {
 		diags = append(diags, diag.Diagnostic{
 			Severity: diag.Warning,
 			Summary:  "Unable to redeploy Flex Gateway instance " + id,
-			Detail:   extractAPIErrorDetail(err, httpr) + " - the deployment will be sent again on the next apply",
+			Detail:   extractAPIErrorDetail(err, httpr) + hint,
 		})
 	}
 	if httpr != nil {

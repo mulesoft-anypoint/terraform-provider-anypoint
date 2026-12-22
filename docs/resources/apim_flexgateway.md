@@ -72,7 +72,7 @@ resource "anypoint_apim_flexgateway" "fg" {
 ### Optional
 
 - `deployment_expected_status` (String) The instance's deployment expected status. "deployed" or "undeployed"
-- `deployment_gateway_version` (String) The instance's deployment gateway version
+- `deployment_gateway_version` (String) The instance's deployment gateway version. When it is not set, the platform chooses the version.
 - `deployment_overwrite` (Boolean) The API Manager Instance id
 - `deployment_type` (String) The instance's deployment update date
 - `deprecated` (Boolean) True if the instance is deprecated

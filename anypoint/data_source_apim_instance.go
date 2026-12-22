@@ -438,7 +438,7 @@ func dataSourceApimInstanceRead(ctx context.Context, d *schema.ResourceData, m a
 	}
 	//read all upstreams
 	diags = append(diags, readApimInstanceUpstreamsOnly(ctx, d, m)...)
-	d.SetId(string(res.GetId()))
+	d.SetId(strconv.Itoa(int(res.GetId())))
 	return diags
 }
 
@@ -719,7 +719,7 @@ func flattenApimRouting(routing *apim.Routing) map[string]any {
 	}
 	if rules, ok := routing.GetRulesOk(); ok && rules != nil {
 		r := make(map[string]any)
-		if val, ok := rules.GetMethodsOk(); ok && val != nil {
+		if val, ok := rules.GetMethodsOk(); ok && val != nil && *val != "" {
 			slice := strings.Split(*val, "|")
 			sort.Strings(slice)
 			r["methods"] = slice
