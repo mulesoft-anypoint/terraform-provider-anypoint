@@ -630,6 +630,15 @@ func flattenApimAssetApisResult(apis []apim.ApimInstanceCollectionAssetsInnerApi
 		if val, ok := api.GetRoutingOk(); ok && val != nil {
 			item["routing"] = flattenApimRoutingCollection(val)
 		}
+		if val, ok := api.GetPinnedOk(); ok {
+			item["pinned"] = *val
+		}
+		if val, ok := api.GetActiveContractsCountOk(); ok {
+			item["active_contracts_count"] = *val
+		}
+		if val, ok := api.GetAutodiscoveryInstanceNameOk(); ok {
+			item["autodiscovery_instance_name"] = *val
+		}
 		result[i] = item
 	}
 	return result
