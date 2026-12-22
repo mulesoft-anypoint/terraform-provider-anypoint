@@ -429,6 +429,29 @@ func TestApimFlexGatewayUpdate_UpstreamFailureStopsBeforeInstancePatch(t *testin
 	}
 }
 
+func TestApimFlexGatewayUpdate_FirstUpstreamPatchFailureStopsSwap(t *testing.T) {
+	routes := []any{flexRoute("r1", "u"), flexRoute("r2", "v")}
+	s, d, _ := flexUpdateScenario(t, routes,
+		[]any{flexUpstream("v"), flexUpstream("u")}, routes, "")
+	s.fail = func(c flexUpdateCall) bool {
+		return c.Method == http.MethodPatch && c.Path == "/apis/1/upstreams/a"
+	}
+	if diags := flexUpdate(s, d); !diags.HasError() {
+		t.Fatalf("expected an error diagnostic, got %v", diags)
+	}
+	want := []string{"PATCH /apis/1/upstreams/a"}
+	if got := s.sequence(); !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+	for i, label := range []string{"u", "v"} {
+		route := s.routing[i].(map[string]any)
+		up := s.upstream(route["upstreams"].([]any)[0].(map[string]any)["id"])
+		if up["label"] != label || up["uri"] != "https://"+label+".example" {
+			t.Errorf("route %v reaches %v (%v), want %v", route["label"], up["label"], up["uri"], label)
+		}
+	}
+}
+
 func TestApimFlexGatewayUpdate_DeleteFailureSkipsRedeploy(t *testing.T) {
 	s, d := flexRemoveV(t, "")
 	s.fail = func(c flexUpdateCall) bool { return c.Method == http.MethodDelete }

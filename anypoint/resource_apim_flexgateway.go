@@ -684,6 +684,10 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 			if httpr != nil {
 				defer httpr.Body.Close()
 			}
+			// an upstream PATCH deploys by itself: going on after a failure can leave a swap half done
+			if err != nil {
+				break
+			}
 		}
 	}
 	if len(tocreate) > 0 && !diags.HasError() {
