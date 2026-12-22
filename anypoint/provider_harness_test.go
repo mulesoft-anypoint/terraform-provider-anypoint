@@ -161,7 +161,7 @@ func (h *providerHarness) plan(state cty.Value, cfg map[string]any) harnessPlan 
 			p.Changed = append(p.Changed, name)
 		}
 	}
-	p.Replace = replaceCauses(state, config, planned, resp.RequiresReplace)
+	p.Replace = replaceCauses(state, planned, resp.RequiresReplace)
 	slices.Sort(p.Changed)
 	return p
 }
@@ -173,7 +173,7 @@ func (h *providerHarness) update(state cty.Value, cfg map[string]any) cty.Value 
 	config := h.config(cfg)
 	resp := h.planChange(state, config)
 	planned := h.decode(resp.PlannedState)
-	if causes := replaceCauses(state, config, planned, resp.RequiresReplace); len(causes) > 0 {
+	if causes := replaceCauses(state, planned, resp.RequiresReplace); len(causes) > 0 {
 		h.t.Fatalf("update: the plan replaces the resource: %v", causes)
 	}
 	if planned.RawEquals(state) {
@@ -366,17 +366,12 @@ func proposedNewState(s map[string]*schema.Schema, prior, config cty.Value) cty.
 }
 
 // replaceCauses keeps, as Terraform does, only the paths of the SDK whose value
-// changes. A value that is unknown and not configured does not count: it is
-// unknown because of the replacement and does not cause it.
-func replaceCauses(prior, config, planned cty.Value, paths []*tftypes.AttributePath) []string {
+// changes: a path is dropped when its planned value equals its prior value. An
+// unknown planned value counts as a change.
+func replaceCauses(prior, planned cty.Value, paths []*tftypes.AttributePath) []string {
 	var causes []string
 	for _, path := range paths {
-		after := valueAt(planned, path)
-		if after.IsWhollyKnown() {
-			if valueAt(prior, path).RawEquals(after) {
-				continue
-			}
-		} else if !isConfigured(valueAt(config, path)) {
+		if valueAt(prior, path).RawEquals(valueAt(planned, path)) {
 			continue
 		}
 		causes = append(causes, formatPath(path))
@@ -411,14 +406,6 @@ func valueAt(v cty.Value, path *tftypes.AttributePath) cty.Value {
 		}
 	}
 	return v
-}
-
-// isConfigured is false for a null and for an absent block, which is empty.
-func isConfigured(v cty.Value) bool {
-	if !v.IsKnown() {
-		return true
-	}
-	return !v.IsNull() && (!v.CanIterateElements() || v.LengthInt() > 0)
 }
 
 func formatPath(path *tftypes.AttributePath) string {
