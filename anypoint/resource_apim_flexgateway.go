@@ -263,7 +263,8 @@ func resourceApimFlexGateway() *schema.Resource {
 			"deployment_gateway_version": {
 				Type:        schema.TypeString,
 				Optional:    true,
-				Description: "The instance's deployment gateway version",
+				Computed:    true,
+				Description: "The instance's deployment gateway version. When it is not set, the platform chooses the version.",
 			},
 			"deployment_environment_name": {
 				Type:        schema.TypeString,
@@ -1072,8 +1073,6 @@ func newApimFlexGatewayUpstreamPostBody(upstreams []any) []*apim_upstream.Upstre
 // creates patch body depending on the changes occured on the updatable attributes
 func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 	body := make(map[string]any)
-	deployment := newApimFlexGatewayDeploymentPostBody(d)
-	deployment_map, _ := deployment.ToMap()
 	attributes := FilterStrList(getApimFlexGatewayUpdatableAttributes(), func(s string) bool {
 		return !strings.HasPrefix(s, "endpoint") && !strings.HasPrefix(s, "deployment") && s != "routing" && s != "upstreams"
 	})
@@ -1087,9 +1086,23 @@ func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 		endpoint_map, _ := newApimFlexGatewayEndpointPatchBody(d).ToMap()
 		body["endpoint"] = endpoint_map
 	}
-	body["deployment"] = deployment_map
+	body["deployment"] = newApimFlexGatewayUpdateDeployment(d)
 	maps.Copy(body, newApimFlexGatewayRoutingPatchBody(d))
 	return body
+}
+
+// newApimFlexGatewayUpdateDeployment is the deployment block of every PATCH sent by Update.
+// The gateway version is Computed, so d.Get echoes state when the configuration leaves it
+// unset or empty. Send it empty then, so the instance is not held on an old version.
+func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
+	deployment := newApimFlexGatewayDeploymentPostBody(d)
+	raw := d.GetRawConfig()
+	if !attrsSetInRawConfig(raw, "deployment_gateway_version")["deployment_gateway_version"] ||
+		raw.GetAttr("deployment_gateway_version").AsString() == "" {
+		deployment.SetGatewayVersion("")
+	}
+	deployment_map, _ := deployment.ToMap()
+	return deployment_map
 }
 
 // returns a routing patch body depending on if there's changes
