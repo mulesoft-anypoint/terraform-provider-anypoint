@@ -3,6 +3,7 @@ package anypoint
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -164,6 +165,14 @@ func apimFlexGatewayChangeData(t *testing.T, oldRaw, newRaw map[string]any) *sch
 	r := resourceApimFlexGateway()
 	old := schema.TestResourceDataRaw(t, r.Schema, oldRaw)
 	old.SetId("1")
+	// the platform gives every upstream an id, and the routing needs it
+	upstreams := old.Get("upstreams").([]any)
+	for i, u := range upstreams {
+		u.(map[string]any)["id"] = fmt.Sprintf("up%d", i)
+	}
+	if err := old.Set("upstreams", upstreams); err != nil {
+		t.Fatalf("set upstream ids: %v", err)
+	}
 	state := old.State()
 	if state == nil {
 		t.Fatal("old state is nil")
@@ -209,7 +218,11 @@ func apimFlexGatewayRawWith(version string, extra map[string]any) map[string]any
 
 func apimFlexGatewayPatchJSON(t *testing.T, oldRaw, newRaw map[string]any) map[string]any {
 	t.Helper()
-	return apimPatchJSON(t, newApimFlexGatewayPatchBody(apimFlexGatewayChangeData(t, oldRaw, newRaw)))
+	body, err := newApimFlexGatewayPatchBody(apimFlexGatewayChangeData(t, oldRaw, newRaw))
+	if err != nil {
+		t.Fatalf("patch body: %v", err)
+	}
+	return apimPatchJSON(t, body)
 }
 
 func assertNoEndpoint(t *testing.T, body map[string]any) {

@@ -64,7 +64,11 @@ func apimFlexGatewayVersionChangeData(t *testing.T, oldVersion, newVersion strin
 
 func apimFlexGatewayPatchedVersion(t *testing.T, d *schema.ResourceData) any {
 	t.Helper()
-	body := apimPatchJSON(t, newApimFlexGatewayPatchBody(d))
+	patch, err := newApimFlexGatewayPatchBody(d)
+	if err != nil {
+		t.Fatalf("patch body: %v", err)
+	}
+	body := apimPatchJSON(t, patch)
 	deployment, ok := body["deployment"].(map[string]any)
 	if !ok {
 		t.Fatalf("patch body must contain a deployment object, got %#v", body)
