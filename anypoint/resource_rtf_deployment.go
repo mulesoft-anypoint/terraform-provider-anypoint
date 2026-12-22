@@ -438,6 +438,16 @@ var DeplTargetDeploymentSettingsRTFDefinition = &schema.Resource{
 			Optional:    true,
 			Default:     false,
 		},
+		"last_mile_security": {
+			Type:        schema.TypeBool,
+			Description: "Last-mile security as reported in the deployment settings. Read-only here, set it with http.inbound_last_mile_security.",
+			Computed:    true,
+		},
+		"forward_ssl_session": {
+			Type:        schema.TypeBool,
+			Description: "SSL session forwarding as reported in the deployment settings. Read-only here, set it with http.inbound_forward_ssl_session.",
+			Computed:    true,
+		},
 		"anypoint_monitoring_scope": {
 			Type:        schema.TypeString,
 			Description: "The anypoint moniroting scope",

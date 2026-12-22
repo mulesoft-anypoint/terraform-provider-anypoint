@@ -321,6 +321,8 @@ Optional:
 Read-Only:
 
 - `anypoint_monitoring_scope` (String) The anypoint moniroting scope
+- `forward_ssl_session` (Boolean) SSL session forwarding as reported in the deployment settings. Read-only here, set it with http.inbound_forward_ssl_session.
+- `last_mile_security` (Boolean) Last-mile security as reported in the deployment settings. Read-only here, set it with http.inbound_last_mile_security.
 - `sidecars` (List of Object) The mule app sidecars. (see [below for nested schema](#nestedatt--target--deployment_settings--sidecars))
 - `tracing_enabled` (Boolean) Whether the log tracing is enabled.
 
