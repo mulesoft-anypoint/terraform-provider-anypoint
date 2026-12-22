@@ -1,10 +1,12 @@
 package anypoint
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hashicorp/go-cty/cty"
@@ -90,17 +92,25 @@ func TestSAMLDriftIsDetected(t *testing.T) {
 }
 
 func TestSAMLReadOfOIDCProviderFails(t *testing.T) {
-	answer := samlTestAnswer(samlTestIssuer)
-	h := newSAMLHarness(t, &answer)
-	state := h.create(samlTestConfig())
-
-	answer = oidcTestAnswer
-	got, errs := h.refresh(state)
-	if len(errs) == 0 {
-		t.Fatal("expected an error")
+	answer := oidcTestAnswer
+	newSAMLHarness(t, &answer) // replaces the transport
+	d := resourceSAML().TestResourceData()
+	d.SetId("p1")
+	for name, value := range samlTestConfig() {
+		if err := d.Set(name, value); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if got.GetAttr("saml").LengthInt() != 1 {
-		t.Fatalf("the state lost the saml block: %#v", got)
+
+	// refresh of the harness returns the prior state on an error, so only a
+	// direct call shows whether Read empties the block.
+	diags := resourceSAMLRead(context.Background(), d, newProviderConfOutput("tok", 1))
+	const want = "Unable to set IDP p1 in org o"
+	if len(diags) == 0 || !strings.HasPrefix(diags[0].Summary, want) {
+		t.Errorf("got %+v, want an error %q", diags, want)
+	}
+	if blocks := d.Get("saml").([]any); len(blocks) != 1 {
+		t.Errorf("the saml block is lost: %v", blocks)
 	}
 }
 
