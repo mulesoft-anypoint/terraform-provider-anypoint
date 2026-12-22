@@ -174,7 +174,8 @@ func flattenApimUpstream(upstream *apim_upstream.UpstreamDetails) map[string]any
 	if val, ok := upstream.GetUriOk(); ok {
 		result["uri"] = *val
 	}
-	if tlscontext, ok := upstream.GetTlsContextOk(); ok {
+	// the platform may answer null or an empty object, and an empty block in a set makes d.Set panic
+	if tlscontext, ok := upstream.GetTlsContextOk(); ok && tlscontext != nil && (tlscontext.GetTlsContextId() != "" || tlscontext.GetSecretGroupId() != "") {
 		tlcres := make(map[string]any)
 		if val, ok := tlscontext.GetAuditOk(); ok {
 			tlcres["audit"] = flattenApimUpstreamAudit(val)
