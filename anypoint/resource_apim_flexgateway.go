@@ -583,7 +583,6 @@ func resourceApimFlexGatewayUpstreamsCreate(ctx context.Context, d *schema.Resou
 	return diags
 }
 
-// refresh the state of the flex gateway instance
 // apimTlsContextsIsExplicitNull tells "tlsContexts": null apart from a missing
 // key, which the generated client decodes the same way.
 func apimTlsContextsIsExplicitNull(body []byte) bool {
@@ -597,6 +596,7 @@ func apimTlsContextsIsExplicitNull(body []byte) bool {
 	return ok && string(raw) == "null"
 }
 
+// refresh the state of the flex gateway instance
 func resourceApimFlexGatewayRead(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
 	var diags diag.Diagnostics
 	pco := m.(ProviderConfOutput)
