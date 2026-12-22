@@ -50,6 +50,7 @@ Read-Only:
 - `order` (Number)
 - `pointcut_data` (List of Object) (see [below for nested schema](#nestedobjatt--policies--pointcut_data))
 - `policy_template_id` (String)
+- `upstream_id` (String)
 
 <a id="nestedobjatt--policies--pointcut_data"></a>
 ### Nested Schema for `policies.pointcut_data`

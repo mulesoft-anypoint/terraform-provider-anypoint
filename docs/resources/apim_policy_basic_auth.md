@@ -73,6 +73,7 @@ resource "anypoint_apim_policy_basic_auth" "policy02" {
 - `id` (String) The policy's unique id
 - `master_organization_id` (String) The organization id where the api instance is defined.
 - `policy_template_id` (String) The policy template id
+- `upstream_id` (String) The id of the upstream this policy is bound to. Set only for outbound policies.
 
 <a id="nestedblock--configuration_data"></a>
 ### Nested Schema for `configuration_data`

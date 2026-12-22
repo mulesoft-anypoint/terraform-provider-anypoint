@@ -43,6 +43,7 @@ data "anypoint_apim_instance_policy" "policy" {
 - `order` (Number) The policy order.
 - `pointcut_data` (List of Object) The Method & resource conditions (see [below for nested schema](#nestedatt--pointcut_data))
 - `policy_template_id` (String) The policy template id
+- `upstream_id` (String) The id of the upstream this policy is bound to. Set only for outbound policies.
 
 <a id="nestedatt--pointcut_data"></a>
 ### Nested Schema for `pointcut_data`
