@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -715,19 +716,27 @@ func resourceApimFlexGatewayUpdate(ctx context.Context, d *schema.ResourceData, 
 		}
 	}
 	if !diags.HasError() && d.HasChanges(getApimFlexGatewayUpdatableAttributes()...) {
-		body := newApimFlexGatewayPatchBody(d)
-		authctx := getApimAuthCtx(ctx, &pco)
-		_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, apimid).Body(body).Execute()
+		body, err := newApimFlexGatewayPatchBody(d)
 		if err != nil {
-			details := errors.New(extractAPIErrorDetail(err, httpr))
 			diags = append(diags, diag.Diagnostic{
 				Severity: diag.Error,
 				Summary:  "Unable to update Flex Gateway instance " + apimid,
-				Detail:   details.Error(),
+				Detail:   err.Error(),
 			})
-		}
-		if httpr != nil {
-			defer httpr.Body.Close()
+		} else {
+			authctx := getApimAuthCtx(ctx, &pco)
+			_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, apimid).Body(body).Execute()
+			if err != nil {
+				details := errors.New(extractAPIErrorDetail(err, httpr))
+				diags = append(diags, diag.Diagnostic{
+					Severity: diag.Error,
+					Summary:  "Unable to update Flex Gateway instance " + apimid,
+					Detail:   details.Error(),
+				})
+			}
+			if httpr != nil {
+				defer httpr.Body.Close()
+			}
 		}
 	}
 	if len(todelete) > 0 && !diags.HasError() {
@@ -769,7 +778,14 @@ func resourceApimFlexGatewayRoutingUpdate(ctx context.Context, d *schema.Resourc
 	authctx := getApimAuthCtx(ctx, &pco)
 
 	if _, ok := d.GetOk("routing"); ok {
-		body := newApimFlexGatewayRoutingPostBody(d) // creating body
+		body, err := newApimFlexGatewayRoutingPostBody(d) // creating body
+		if err != nil {
+			return append(diags, diag.Diagnostic{
+				Severity: diag.Error,
+				Summary:  "unable to update api manager's flex gateway instance " + id + " with routing parameters ",
+				Detail:   err.Error(),
+			})
+		}
 		// patch
 		_, httpr, err := pco.apimclient.DefaultAPI.PatchApimInstance(authctx, orgid, envid, id).Body(body).Execute()
 		if err != nil {
@@ -999,7 +1015,7 @@ func newApimFlexGatewaySpecPostBody(d *schema.ResourceData) *apim.Spec {
 	return body
 }
 
-func newApimFlexGatewayRoutingPostBody(d *schema.ResourceData) map[string]any {
+func newApimFlexGatewayRoutingPostBody(d *schema.ResourceData) (map[string]any, error) {
 	upstreams_data := d.Get("upstreams").([]any)
 	body := make(map[string]any)
 	if routings, ok := d.GetOk("routing"); ok {
@@ -1015,20 +1031,24 @@ func newApimFlexGatewayRoutingPostBody(d *schema.ResourceData) map[string]any {
 				upstream_input_set := upstream_input.(*schema.Set)
 				upstream_input_list := upstream_input_set.List()
 				upstreams_output := make([]map[string]any, len(upstream_input_list))
+				var unresolved []string
 				for j, upstream_item := range upstream_input_list {
 					record := make(map[string]any)
 					upstream := upstream_item.(map[string]any)
 					if v, ok := upstream["weight"]; ok {
 						record["weight"] = v
 					}
-					if v, ok := upstream["label"]; ok {
-						filtered := FilterMapList(upstreams_data, func(m map[string]any) bool { return m["label"].(string) == v.(string) })
-						if len(filtered) > 0 {
-							u := filtered[0].(map[string]any)
-							record["id"] = u["id"]
-						}
+					label, _ := upstream["label"].(string)
+					if id := apimUpstreamIDByLabel(upstreams_data, label); id != "" {
+						record["id"] = id
+					} else {
+						unresolved = append(unresolved, label)
 					}
 					upstreams_output[j] = record
+				}
+				if len(unresolved) > 0 {
+					// the upstreams are a set: take the first label, so the message is stable
+					return nil, fmt.Errorf("route %q: upstream %q has no id on the platform", routing_input["label"], slices.Min(unresolved))
 				}
 				routing_output["upstreams"] = upstreams_output
 			}
@@ -1042,7 +1062,20 @@ func newApimFlexGatewayRoutingPostBody(d *schema.ResourceData) map[string]any {
 		}
 		body["routing"] = routing_elements
 	}
-	return body
+	return body, nil
+}
+
+// apimUpstreamIDByLabel returns the id of the first upstream with this label, "" when there is none.
+func apimUpstreamIDByLabel(upstreams []any, label string) string {
+	filtered := FilterMapList(upstreams, func(m map[string]any) bool {
+		l, ok := m["label"].(string)
+		return ok && l == label
+	})
+	if len(filtered) == 0 {
+		return ""
+	}
+	id, _ := filtered[0].(map[string]any)["id"].(string)
+	return id
 }
 
 func newApimFlexGatewayRoutingRulesPostBody(rules *schema.Set) map[string]any {
@@ -1106,7 +1139,7 @@ func newApimFlexGatewayUpstreamPostBody(upstreams []any) []*apim_upstream.Upstre
 }
 
 // creates patch body depending on the changes occured on the updatable attributes
-func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
+func newApimFlexGatewayPatchBody(d *schema.ResourceData) (map[string]any, error) {
 	body := make(map[string]any)
 	attributes := FilterStrList(getApimFlexGatewayUpdatableAttributes(), func(s string) bool {
 		return !strings.HasPrefix(s, "endpoint") && !strings.HasPrefix(s, "deployment") && s != "routing" && s != "upstreams"
@@ -1122,8 +1155,12 @@ func newApimFlexGatewayPatchBody(d *schema.ResourceData) map[string]any {
 		body["endpoint"] = endpoint_map
 	}
 	body["deployment"] = newApimFlexGatewayUpdateDeployment(d)
-	maps.Copy(body, newApimFlexGatewayRoutingPatchBody(d))
-	return body
+	routing, err := newApimFlexGatewayRoutingPatchBody(d)
+	if err != nil {
+		return nil, err
+	}
+	maps.Copy(body, routing)
+	return body, nil
 }
 
 // newApimFlexGatewayUpdateDeployment is the deployment block of every PATCH sent by Update.
@@ -1141,12 +1178,12 @@ func newApimFlexGatewayUpdateDeployment(d *schema.ResourceData) map[string]any {
 }
 
 // returns a routing patch body depending on if there's changes
-func newApimFlexGatewayRoutingPatchBody(d *schema.ResourceData) map[string]any {
+func newApimFlexGatewayRoutingPatchBody(d *schema.ResourceData) (map[string]any, error) {
 	// the platform routes by upstream id, so an upstream change needs the routing again (#224)
 	if d.HasChanges("routing", "upstreams") {
 		return newApimFlexGatewayRoutingPostBody(d)
 	}
-	return map[string]any{}
+	return map[string]any{}, nil
 }
 
 func newApimFlexGatewayUpstreamPatchBody(upstreams []any) []*apim_upstream.UpstreamPatchBody {
@@ -1237,12 +1274,19 @@ func mergeRoutingDetails2ResourceData(d *schema.ResourceData, data []map[string]
 		label := rdetails["label"]
 		rupstream_result := make([]map[string]any, 0)
 		for _, rdetails_upstream := range rdetails_upstreams {
-			id := rdetails_upstream["id"]
+			// a route upstream without an id cannot be matched with a declared upstream
+			id, _ := rdetails_upstream["id"].(string)
+			if id == "" {
+				continue
+			}
 			clone := maps.Clone(rdetails_upstream)
-			filtered := FilterMapList(upstreams_ref, func(m map[string]any) bool { return m["id"].(string) == id.(string) })
+			filtered := FilterMapList(upstreams_ref, func(m map[string]any) bool {
+				ref, _ := m["id"].(string)
+				return ref == id
+			})
 			if len(filtered) > 0 {
 				u := filtered[0].(map[string]any)
-				clone["label"] = u["label"].(string)
+				clone["label"], _ = u["label"].(string)
 				rupstream_result = append(rupstream_result, clone)
 			}
 		}

@@ -327,7 +327,11 @@ func TestApimFlexGatewayPatchBody_UpstreamEditResendsRoutingUnchanged(t *testing
 		t.Fatalf("data: %v", err)
 	}
 
-	body := apimPatchJSON(t, newApimFlexGatewayPatchBody(d))
+	patch, err := newApimFlexGatewayPatchBody(d)
+	if err != nil {
+		t.Fatalf("patch body: %v", err)
+	}
+	body := apimPatchJSON(t, patch)
 	assertNoEndpoint(t, body)
 	if b, _ := json.Marshal(body); strings.Contains(string(b), `"tlsContexts":null`) {
 		t.Errorf("body must not clear the TLS contexts: %s", b)
