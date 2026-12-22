@@ -249,6 +249,9 @@ func resourceUserUpdate(ctx context.Context, d *schema.ResourceData, m any) diag
 		//request user creation
 		_, httpr, err := pco.userclient.DefaultApi.OrganizationsOrgIdUsersUserIdPut(authctx, orgid, userid).UserPutBody(*body).Execute()
 		if err != nil {
+			// The API never returns the password: keep the prior state so that
+			// the change is planned again.
+			d.Partial(true)
 			details := extractAPIErrorDetail(err, httpr)
 			diags := append(diags, diag.Diagnostic{
 				Severity: diag.Error,
@@ -342,7 +345,7 @@ func newUserPutBody(d *schema.ResourceData) *user.UserPutBody {
 
 func getUserWatchAttributes() []string {
 	attributes := [...]string{
-		"first_name", "last_name", "properties", "email", "phone_number",
+		"first_name", "last_name", "properties", "email", "phone_number", "username", "password",
 	}
 	return attributes[:]
 }
