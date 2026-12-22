@@ -151,8 +151,8 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 # the API on first Create (when no id is set yet) but are ignored on every subsequent plan.
 #
 # tags (list) and strict_package (bool) are not diff-suppressed:
-#   * Leave `tags` unset (or empty) after import to avoid a planned replacement.
-#   * `strict_package` defaults to false and matches imported state.
+#   * Leave tags unset (or empty) after import to avoid a planned replacement.
+#   * strict_package defaults to false and matches imported state.
 #
 # Mutable: name and description. Changing either issues a PATCH on the next apply.
 
