@@ -104,7 +104,7 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 #  {ORG_ID}/{IDP_ID}
 
 terraform import \
-  -var-file params.tfvars.json \          #variables file
-  anypoint_idp_oidc.example1 \            #resource name
+  -var-file params.tfvars.json \
+  anypoint_idp_oidc.example1 \
   aa1f55d6-213d-4f60-845c-201282484cd1/452a2081-5bde-4fb9-9a8b-54d180ee2358    #resource ID
 ```

@@ -73,11 +73,12 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
+# Import is available from v1.12.0.
 # In order for the import to work, you should provide a ID composed of the following:
 #  {ORG_ID}/{ROLE_GROUP_ID}
 
 terraform import \
-  -var-file params.tfvars.json \                  #variables file
-  anypoint_rolegroup_roles.rg_roles \             #resource name
+  -var-file params.tfvars.json \
+  anypoint_rolegroup_roles.rg_roles \
   aa1f55d6-213d-4f60-845c-201282484cd1/de32fc9d-6b25-4d6f-bd5e-cac32272b2f7    #resource ID
 ```
