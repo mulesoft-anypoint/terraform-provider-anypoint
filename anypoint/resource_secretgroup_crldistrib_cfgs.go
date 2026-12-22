@@ -186,7 +186,7 @@ func resourceSecretGroupCrlDistribCfgsUpdate(ctx context.Context, d *schema.Reso
 		envid := d.Get("env_id").(string)
 		sgid := d.Get("sg_id").(string)
 		id := d.Get("id").(string)
-		authctx := getSgTlsContextAuthCtx(ctx, &pco)
+		authctx := getSgCrlDistribCfgsAuthCtx(ctx, &pco)
 		//prepare body
 		body := newSgCrlDistribCfgsReqBody(d)
 		// perform request
