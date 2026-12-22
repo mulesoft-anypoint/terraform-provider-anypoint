@@ -53,6 +53,11 @@ func resourceApimInstancePolicyJwtValidation() *schema.Resource {
 				ForceNew:    true,
 				Description: "The environment id where api instance is defined.",
 			},
+			"upstream_id": {
+				Type:        schema.TypeString,
+				Computed:    true,
+				Description: "The id of the upstream this policy is bound to. Set only for outbound policies.",
+			},
 			"audit": {
 				Type:        schema.TypeMap,
 				Computed:    true,
