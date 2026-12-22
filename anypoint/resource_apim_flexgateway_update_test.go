@@ -353,3 +353,106 @@ func TestApimFlexGatewayPatchBody_DescriptionOnlyNoRouting(t *testing.T) {
 		t.Errorf("body must not carry routing, got %#v", body["routing"])
 	}
 }
+
+// flexRemoveV removes upstream v and its route: one DELETE and no upstream PATCH.
+func flexRemoveV(t *testing.T, version string) (*flexUpdateMock, *schema.ResourceData) {
+	t.Helper()
+	s, d, _ := flexUpdateScenario(t,
+		[]any{flexRoute("r1", "u"), flexRoute("r2", "v")},
+		[]any{flexUpstream("u")},
+		[]any{flexRoute("r1", "u")},
+		version)
+	return s, d
+}
+
+var flexRemoveVCalls = []string{"PATCH /apis/1", "DELETE /apis/1/upstreams/b", "PATCH /apis/1"}
+
+func TestApimFlexGatewayUpdate_RedeployAfterDelete(t *testing.T) {
+	for name, version := range map[string]string{"version set": "1.14.4", "version unset": ""} {
+		t.Run(name, func(t *testing.T) {
+			s, d := flexRemoveV(t, version)
+			if diags := flexUpdate(s, d); len(diags) != 0 {
+				t.Fatalf("unexpected diagnostics:\n%s", diagsText(diags))
+			}
+			if got := s.sequence(); !reflect.DeepEqual(got, flexRemoveVCalls) {
+				t.Fatalf("calls = %q, want %q", got, flexRemoveVCalls)
+			}
+			redeploy := s.calls[2].Body
+			if len(redeploy) != 1 || redeploy["deployment"] == nil {
+				t.Errorf("redeploy must carry only the deployment block, got %#v", redeploy)
+			}
+			for _, i := range []int{0, 2} {
+				deployment, ok := s.calls[i].Body["deployment"].(map[string]any)
+				if !ok {
+					t.Fatalf("call %d has no deployment block: %#v", i, s.calls[i].Body)
+				}
+				if got := deployment["gatewayVersion"]; got != version {
+					t.Errorf("call %d gatewayVersion = %#v, want %q", i, got, version)
+				}
+			}
+		})
+	}
+}
+
+func TestApimFlexGatewayUpdate_NoDeleteNoRedeploy(t *testing.T) {
+	routes := []any{flexRoute("r1", "u"), flexRoute("r2", "v")}
+	s, d, _ := flexUpdateScenario(t, routes,
+		[]any{flexUpstream("u"), flexUpstream("v"), flexUpstream("w")}, routes, "")
+	if diags := flexUpdate(s, d); len(diags) != 0 {
+		t.Fatalf("unexpected diagnostics:\n%s", diagsText(diags))
+	}
+	want := []string{"POST /apis/1/upstreams", "PATCH /apis/1"}
+	if got := s.sequence(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+	if s.calls[1].Body["deployment"] == nil {
+		t.Errorf("the instance PATCH must carry the deployment block, got %#v", s.calls[1].Body)
+	}
+}
+
+func TestApimFlexGatewayUpdate_UpstreamFailureStopsBeforeInstancePatch(t *testing.T) {
+	// v is removed and u is renamed, so there is an upstream PATCH and a DELETE
+	s, d, _ := flexUpdateScenario(t,
+		[]any{flexRoute("r1", "u"), flexRoute("r2", "v")},
+		[]any{flexUpstream("x")},
+		[]any{flexRoute("r1", "x")},
+		"")
+	s.fail = func(c flexUpdateCall) bool {
+		return c.Method == http.MethodPatch && strings.HasPrefix(c.Path, "/apis/1/upstreams/")
+	}
+	if diags := flexUpdate(s, d); !diags.HasError() {
+		t.Fatalf("expected an error diagnostic, got %v", diags)
+	}
+	want := []string{"PATCH /apis/1/upstreams/a"}
+	if got := s.sequence(); !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestApimFlexGatewayUpdate_DeleteFailureSkipsRedeploy(t *testing.T) {
+	s, d := flexRemoveV(t, "")
+	s.fail = func(c flexUpdateCall) bool { return c.Method == http.MethodDelete }
+	if diags := flexUpdate(s, d); !diags.HasError() {
+		t.Fatalf("expected an error diagnostic, got %v", diags)
+	}
+	want := flexRemoveVCalls[:2]
+	if got := s.sequence(); !reflect.DeepEqual(got, want) {
+		t.Errorf("calls = %q, want %q", got, want)
+	}
+}
+
+func TestApimFlexGatewayUpdate_RedeployFailureIsWarning(t *testing.T) {
+	s, d := flexRemoveV(t, "")
+	s.fail = func(c flexUpdateCall) bool { return c.Method == http.MethodPatch && len(c.Body) == 1 }
+	diags := flexUpdate(s, d)
+	if diags.HasError() || len(diags) != 1 || diags[0].Severity != diag.Warning {
+		t.Fatalf("want exactly one warning, got:\n%s", diagsText(diags))
+	}
+	hint := " - the removed upstreams stay on the gateway, without traffic, until the next deployment of this instance"
+	if !strings.HasPrefix(diags[0].Detail, "HTTP 500: ") || !strings.HasSuffix(diags[0].Detail, hint) {
+		t.Errorf("detail = %q, want the API error followed by %q", diags[0].Detail, hint)
+	}
+	if d.Id() != "1" {
+		t.Errorf("id = %q, want 1", d.Id())
+	}
+}
