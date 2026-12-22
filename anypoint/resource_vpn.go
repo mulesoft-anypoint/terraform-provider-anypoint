@@ -79,12 +79,14 @@ func resourceVPN() *schema.Resource {
 						"rekey_margin_in_seconds": {
 							Type:        schema.TypeInt,
 							Optional:    true,
+							Computed:    true,
 							ForceNew:    true,
 							Description: "The margin time in seconds for rekey process",
 						},
 						"rekey_fuzz": {
 							Type:        schema.TypeInt,
 							Optional:    true,
+							Computed:    true,
 							ForceNew:    true,
 							Description: "The percentage of the rekey window",
 						},
@@ -113,12 +115,14 @@ func resourceVPN() *schema.Resource {
 			"local_asn": {
 				Type:        schema.TypeInt,
 				Optional:    true,
+				Computed:    true,
 				ForceNew:    true,
 				Description: "The local Autonomous System Number",
 			},
 			"vpn_tunnels": {
 				Type:        schema.TypeList,
 				Optional:    true,
+				Computed:    true,
 				ForceNew:    true,
 				Description: "List of vpn tunnels configurations",
 				Elem: &schema.Resource{
