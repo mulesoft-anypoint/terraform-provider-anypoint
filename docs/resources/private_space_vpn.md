@@ -247,7 +247,7 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 #   - CONNECTION_ID:    the GUID returned by the Anypoint Private Space "Connections" API,
 #                       also visible in the URL when editing a VPN connection in the UI.
 #
-# Run `terraform import` to bring the connection under Terraform management:
+# Run terraform import to bring the connection under Terraform management:
 
 terraform import \
   anypoint_private_space_vpn.my_vpn \
@@ -255,20 +255,20 @@ terraform import \
 
 # Post-import behaviour
 # ---------------------
-# The first `terraform plan` after import may show diffs for write-only fields:
+# The first terraform plan after import may show diffs for write-only fields:
 #
 #   psk        - the API never returns PSKs. Set the real PSK values in your
 #                configuration; the provider will hold them in state without
 #                exposing them. Until you do, every plan shows
-#                `~ psk = (sensitive value)`.
+#                ~ psk = (sensitive value).
 #
 #   ptp_cidr   - the API does not return inside-tunnel CIDRs. Plan shows
-#                `+ ptp_cidr = "169.254.x.x/30"`. The first `terraform apply`
+#                + ptp_cidr = "169.254.x.x/30". The first terraform apply
 #                is a safe state-fill — no tunnel restart. The second plan
 #                shows No changes.
 #
 #   startup_action - the API returns a stale value. Plan may show
-#                `+ startup_action = "add"` if your config differs from the
+#                + startup_action = "add" if your config differs from the
 #                default "start". The first apply is a safe state-fill.
 #                See the resource documentation for the known platform GET bug.
 #

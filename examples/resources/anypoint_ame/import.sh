@@ -2,6 +2,6 @@
 #  {ORG_ID}/{ENV_ID}/{REGION_ID}/{EXCHANGE_ID}
 
 terraform import \
-  -var-file params.tfvars.json \    #variables file
-  anypoint_ame.ame \                #resource name
-  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ab6-97r8-5db5f4adf17d/us-east-1/myAwesomeExchange   #resource ID
+  -var-file params.tfvars.json \
+  anypoint_ame.ame \
+  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ab6-97r8-5db5f4adf17d/us-east-1/myAwesomeExchange
