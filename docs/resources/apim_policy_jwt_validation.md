@@ -80,6 +80,7 @@ resource "anypoint_apim_policy_jwt_validation" "policy02" {
 - `id` (String) The policy's unique id
 - `master_organization_id` (String) The organization id where the api instance is defined.
 - `policy_template_id` (String) The policy template id
+- `upstream_id` (String) The id of the upstream this policy is bound to. Set only for outbound policies.
 
 <a id="nestedblock--configuration_data"></a>
 ### Nested Schema for `configuration_data`
@@ -160,7 +161,7 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 #  {ORG_ID}/{ENV_ID}/{API_ID}/{API_POLICY_ID}
 
 terraform import \
-  -var-file params.tfvars.json \    #variables file
-  anypoint_apim_policy_jwt_validation.policy02 \                #resource name
-  aa1f55d6-213d-4f60-845c-207286484cd1/7074fcdd-9b23-4ab3-97c8-5db5f4adf17d/19250669/4720771      #resource ID
+  -var-file params.tfvars.json \
+  anypoint_apim_policy_jwt_validation.policy02 \
+  aa1f55d6-213d-4f60-845c-207286484cd1/7074fcdd-9b23-4ab3-97c8-5db5f4adf17d/19250669/4720771
 ```

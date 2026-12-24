@@ -286,6 +286,61 @@ func dataSourceApim() *schema.Resource {
 										Computed:    true,
 										Description: "The api manager instance's deployment expected status",
 									},
+									"deployment_audit_created_date": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment creation date",
+									},
+									"deployment_audit_updated_date": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment audit update date",
+									},
+									"deployment_id": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment id",
+									},
+									"deployment_application_name": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment application name",
+									},
+									"deployment_gateway_version": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment flex gateway version",
+									},
+									"deployment_environment_name": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment environment name",
+									},
+									"deployment_environment_id": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment environment id",
+									},
+									"deployment_target_name": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment flex gateway target name",
+									},
+									"deployment_updated_date": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment update date",
+									},
+									"deployment_type": {
+										Type:        schema.TypeString,
+										Computed:    true,
+										Description: "The api manager instance's deployment type",
+									},
+									"deployment_api_id": {
+										Type:        schema.TypeInt,
+										Computed:    true,
+										Description: "The api manager instance's deployment api id",
+									},
 									"routing": {
 										Type:        schema.TypeList,
 										Computed:    true,
@@ -629,6 +684,15 @@ func flattenApimAssetApisResult(apis []apim.ApimInstanceCollectionAssetsInnerApi
 		}
 		if val, ok := api.GetRoutingOk(); ok && val != nil {
 			item["routing"] = flattenApimRoutingCollection(val)
+		}
+		if val, ok := api.GetPinnedOk(); ok {
+			item["pinned"] = *val
+		}
+		if val, ok := api.GetActiveContractsCountOk(); ok {
+			item["active_contracts_count"] = *val
+		}
+		if val, ok := api.GetAutodiscoveryInstanceNameOk(); ok {
+			item["autodiscovery_instance_name"] = *val
 		}
 		result[i] = item
 	}

@@ -321,6 +321,8 @@ Optional:
 Read-Only:
 
 - `anypoint_monitoring_scope` (String) The anypoint moniroting scope
+- `forward_ssl_session` (Boolean) SSL session forwarding as reported in the deployment settings. Read-only here, set it with http.inbound_forward_ssl_session.
+- `last_mile_security` (Boolean) Last-mile security as reported in the deployment settings. Read-only here, set it with http.inbound_last_mile_security.
 - `sidecars` (List of Object) The mule app sidecars. (see [below for nested schema](#nestedatt--target--deployment_settings--sidecars))
 - `tracing_enabled` (Boolean) Whether the log tracing is enabled.
 
@@ -435,7 +437,7 @@ The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/c
 #  {ORG_ID}/{ENV_ID}/{DEPLOYMENT_ID}
 
 terraform import \
-  -var-file params.tfvars.json \                  #variables file
-  anypoint_rtf_deployment.deployment \             #resource name
-  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ae3-97e8-5db5f4adf17e/de32fc9d-6b25-4d6f-bd5e-cac32272b2f7    #resource ID
+  -var-file params.tfvars.json \
+  anypoint_rtf_deployment.deployment \
+  aa1f55d6-213d-4f60-845c-201282484cd1/7074fcdd-9b23-4ae3-97e8-5db5f4adf17e/de32fc9d-6b25-4d6f-bd5e-cac32272b2f7
 ```

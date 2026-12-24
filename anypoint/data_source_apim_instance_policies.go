@@ -43,6 +43,11 @@ func dataSourceApimInstancePolicies() *schema.Resource {
 							Computed:    true,
 							Description: "The policy id.",
 						},
+						"upstream_id": {
+							Type:        schema.TypeString,
+							Computed:    true,
+							Description: "The id of the upstream this policy is bound to. Set only for outbound policies.",
+						},
 						"audit": {
 							Type:        schema.TypeMap,
 							Computed:    true,

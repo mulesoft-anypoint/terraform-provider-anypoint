@@ -338,7 +338,7 @@ func flattenSAMLData(idpitem *idp.SamlProviderGet) map[string]any {
 	item["idp_initiated_sso_enabled"] = samldata.GetIdpInitiatedSsoEnabled()
 	item["require_encrypted_saml_assertions"] = samldata.GetRequireEncryptedSamlAssertions()
 
-	item["saml"] = append(array, item)
+	result["saml"] = append(array, item)
 
 	if sp, ok := idpitem.GetServiceProviderOk(); ok {
 		if urls, ok := sp.GetUrlsOk(); ok {
@@ -375,10 +375,13 @@ func setIDPAttributesToResourceData(d *schema.ResourceData, idpitem map[string]a
 	attributes := getIDPAttributes()
 	if idpitem != nil {
 		for _, attr := range attributes {
-			if err := d.Set(attr, idpitem[attr]); err != nil {
-				if attr != "saml" && attr != "oidc_provider" {
-					return fmt.Errorf("unable to set IDP attribute %s\n details: %s", attr, err)
-				}
+			value, ok := idpitem[attr]
+			// An answer has only the block of its own provider type.
+			if !ok && (attr == "saml" || attr == "oidc_provider") {
+				continue
+			}
+			if err := d.Set(attr, value); err != nil {
+				return fmt.Errorf("unable to set IDP attribute %s\n details: %s", attr, err)
 			}
 		}
 	}

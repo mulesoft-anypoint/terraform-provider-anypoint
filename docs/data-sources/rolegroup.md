@@ -14,7 +14,8 @@ Reads a specific `rolegroup` in your business group.
 
 ```terraform
 data "anypoint_rolegroup" "result" {
-  id = "ROLEGROUP_ID"
+  id     = "ROLEGROUP_ID"
+  org_id = "ORG_ID"
 }
 
 output "rg" {
@@ -37,4 +38,5 @@ output "rg" {
 - `editable` (Boolean) Whether the role-group is editable
 - `external_names` (List of String) List of external names of the role-group
 - `name` (String) hte name of the role-group
+- `role_group_id` (String) The role-group generated id
 - `updated_at` (String) The role-group update date

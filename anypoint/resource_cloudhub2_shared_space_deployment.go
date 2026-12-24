@@ -295,11 +295,21 @@ var DeplTargetDeploymentSettingsC2SSDefinition = &schema.Resource{
 			Optional:    true,
 			Default:     false,
 		},
-		// "enforce_deploying_replicas_across_nodes": {
-		// 	Type:        schema.TypeBool,
-		// 	Description: "If true, forces the deployment of replicas across the RTF cluster. This option only available for Runtime Fabrics.",
-		// 	Computed:    true,
-		// },
+		"enforce_deploying_replicas_across_nodes": {
+			Type:        schema.TypeBool,
+			Description: "Whether the replicas are enforced to be deployed across different nodes. Read-only here.",
+			Computed:    true,
+		},
+		"last_mile_security": {
+			Type:        schema.TypeBool,
+			Description: "Last-mile security as reported in the deployment settings. Read-only here, set it with http.inbound_last_mile_security.",
+			Computed:    true,
+		},
+		"forward_ssl_session": {
+			Type:        schema.TypeBool,
+			Description: "SSL session forwarding as reported in the deployment settings. Read-only here.",
+			Computed:    true,
+		},
 		"http": {
 			Type:        schema.TypeList,
 			Description: "The details about http inbound or outbound configuration. When omitted, the current http configuration is kept.",
